@@ -1,0 +1,41 @@
+name: cocos-build-probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Clone cocos2d-x 3.17 + deps
+        run: |
+          git clone --depth 1 --branch cocos2d-x-3.17 https://github.com/cocos2d/cocos2d-x.git engine
+          curl -fL -o /tmp/deps.zip https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-142.zip
+          mkdir -p /tmp/deps && unzip -q /tmp/deps.zip -d /tmp/deps
+          SRC=$(ls -d /tmp/deps/*/ | head -1)
+          cp -R "${SRC}." engine/external/
+          if [ -d engine/external/fbx-conv ]; then mv engine/external/fbx-conv engine/tools/fbx-conv; fi
+          echo "deps ready"
+
+      - name: List template Xcode project
+        run: |
+          xcodebuild -list -project engine/templates/js-template-default/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj
+
+      - name: Build libcocos2d iOS (simulator)
+        run: |
+          cd engine
+          set +e
+          xcodebuild -project build/cocos2d_libs.xcodeproj -scheme "libcocos2d iOS" -configuration Debug -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > /tmp/build.log 2>&1
+          code=$?
+          echo "EXIT=$code"
+          echo "--- errors ---"
+          grep -nE "error:|fatal error:" /tmp/build.log | head -40
+          echo "--- warnings tail ---"
+          grep -nE "warning:" /tmp/build.log | tail -20
+          echo "--- log tail ---"
+          tail -40 /tmp/build.log
+          exit 0
